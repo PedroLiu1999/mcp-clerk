@@ -1,0 +1,6 @@
+*.db
+.env
+/node_modules
+
+.agents/
+skills-lock.json

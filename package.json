@@ -1,0 +1,25 @@
+{
+  "name": "mcp-clerk",
+  "version": "1.0.0",
+  "description": "MCP Clerk Database Manager Prototype",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/cli.js",
+    "server": "node src/server.js",
+    "prototype": "node src/cli.js",
+    "test": "node src/test.js"
+  },
+  "keywords": [
+    "mcp",
+    "sqlite",
+    "database",
+    "clerk"
+  ],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "better-sqlite3": "^13.0.1"
+  }
+}
