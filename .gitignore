@@ -4,3 +4,6 @@
 
 .agents/
 skills-lock.json
+
+# Prototype CLI runner
+src/cli.js
