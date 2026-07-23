@@ -1,13 +1,11 @@
 {
   "name": "mcp-clerk",
   "version": "1.0.0",
-  "description": "MCP Clerk Database Manager Prototype",
+  "description": "MCP Clerk Database Manager Server",
   "main": "src/server.js",
   "type": "module",
   "scripts": {
-    "start": "node src/cli.js",
-    "server": "node src/server.js",
-    "prototype": "node src/cli.js",
+    "start": "node src/server.js",
     "test": "node src/test.js"
   },
   "keywords": [
