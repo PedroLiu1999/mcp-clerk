@@ -19,6 +19,10 @@ import {
   softDeleteRecord,
   recoverRecord,
   updateConfigSetting,
+  visualizeQuery,
+  saveGraph,
+  listGraphs,
+  deleteGraph,
   SCHEMA_DESIGN_PATTERNS
 } from './clerk.js';
 
@@ -190,6 +194,55 @@ Before executing DDL to create tables or views, determine the task type and appl
       },
       required: ['tableName', 'whereClause']
     }
+  },
+  {
+    name: 'visualize_query',
+    description: `Execute a SELECT SQL query and generate an interactive web-viewable graph visualization (network graph or chart).`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sqlQuery: { type: 'string', description: 'SQL SELECT query string to execute and visualize' },
+        title: { type: 'string', description: 'Title of the visualization' },
+        chartType: { type: 'string', enum: ['network', 'bar', 'line', 'pie', 'scatter', 'auto'], description: 'Chart visual type (defaults to auto-infer)' },
+        config: { type: 'object', description: 'Optional column mapping configuration (sourceColumn, targetColumn, labelColumn, valueColumn)' },
+        slug: { type: 'string', description: 'Optional custom slug to save/update visualization under' }
+      },
+      required: ['sqlQuery']
+    }
+  },
+  {
+    name: 'save_graph',
+    description: `Save or update a reusable graph definition recipe (SQL query + chart type + configuration).`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slug: { type: 'string', description: 'Unique slug identifier (e.g., "active_users_network")' },
+        title: { type: 'string', description: 'Title of graph' },
+        sqlQuery: { type: 'string', description: 'SQL query string' },
+        chartType: { type: 'string', enum: ['network', 'bar', 'line', 'pie', 'scatter'], description: 'Chart type' },
+        config: { type: 'object', description: 'Visual mapping options' }
+      },
+      required: ['slug', 'title', 'sqlQuery', 'chartType']
+    }
+  },
+  {
+    name: 'list_graphs',
+    description: `List all active saved graph visualization definitions with live HTTP URLs.`,
+    inputSchema: {
+      type: 'object',
+      properties: {}
+    }
+  },
+  {
+    name: 'delete_graph',
+    description: `Soft-delete a saved graph definition by slug or ID.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slug: { type: 'string', description: 'Slug or ID of graph definition to delete' }
+      },
+      required: ['slug']
+    }
   }
 ];
 
@@ -243,18 +296,57 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         result = recoverRecord(db, args.tableName, args.whereClause, args.whereParams || []);
         break;
 
+      case 'visualize_query':
+        result = visualizeQuery(db, {
+          sqlQuery: args.sqlQuery,
+          title: args.title,
+          chartType: args.chartType,
+          config: args.config,
+          slug: args.slug
+        });
+        break;
+
+      case 'save_graph':
+        result = saveGraph(db, {
+          slug: args.slug,
+          title: args.title,
+          sqlQuery: args.sqlQuery,
+          chartType: args.chartType,
+          config: args.config
+        });
+        break;
+
+      case 'list_graphs':
+        result = listGraphs(db);
+        break;
+
+      case 'delete_graph':
+        result = deleteGraph(db, args.slug);
+        break;
+
       default:
         throw new Error(`Unknown tool: ${name}`);
     }
 
-    return {
-      content: [
-        {
-          type: 'text',
-          text: JSON.stringify(result, null, 2)
+    const content = [
+      {
+        type: 'text',
+        text: JSON.stringify(result, null, 2)
+      }
+    ];
+
+    if (result.htmlContent && result.resourceUri) {
+      content.push({
+        type: 'resource',
+        resource: {
+          uri: result.resourceUri,
+          mimeType: 'text/html',
+          text: result.htmlContent
         }
-      ]
-    };
+      });
+    }
+
+    return { content };
   } catch (error) {
     return {
       isError: true,
@@ -272,9 +364,14 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
   }
 });
 
+import { listGraphDefinitions, getGraphDefinition } from './db.js';
+import { generateVisualizerHtml } from './visualizer.js';
+
 // MCP Resources
 server.setRequestHandler(ListResourcesRequestSchema, async () => {
   const objects = getUserObjects(db);
+  const graphs = listGraphDefinitions(db);
+
   const resources = [
     {
       uri: 'db://objects',
@@ -317,6 +414,15 @@ server.setRequestHandler(ListResourcesRequestSchema, async () => {
     });
   }
 
+  for (const g of graphs) {
+    resources.push({
+      uri: `ui://viz/${g.slug}`,
+      name: `Graph Visualization App: ${g.title}`,
+      description: `Interactive ${g.chart_type.toUpperCase()} graph app frame for "${g.title}".`,
+      mimeType: 'text/html'
+    });
+  }
+
   return { resources };
 });
 
@@ -327,12 +433,44 @@ server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({
       name: 'Database Object Schema Template',
       description: 'Fetch column specifications, data types, foreign keys, and indexes for any database table or view by name.',
       mimeType: 'application/json'
+    },
+    {
+      uriTemplate: 'ui://viz/{slug}',
+      name: 'Interactive Graph Visualization App UI Template',
+      description: 'Fetch live interactive HTML graph visualization app frame by slug.',
+      mimeType: 'text/html'
     }
   ]
 }));
 
 server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
   const uri = request.params.uri;
+
+  if (uri.startsWith('ui://viz/') || uri.startsWith('db://viz/')) {
+    const slug = uri.replace(/^ui:\/\/viz\//, '').replace(/^db:\/\/viz\//, '');
+    const graphDef = getGraphDefinition(db, slug);
+    if (!graphDef) {
+      throw new Error(`Graph visualization app "${slug}" not found.`);
+    }
+
+    const rows = db.prepare(graphDef.sql_query).all();
+    const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
+    const html = generateVisualizerHtml({
+      definition: graphDef,
+      rows,
+      columns
+    });
+
+    return {
+      contents: [
+        {
+          uri,
+          mimeType: 'text/html',
+          text: html
+        }
+      ]
+    };
+  }
 
   if (uri === 'db://objects') {
     const objects = getUserObjects(db);
@@ -419,8 +557,6 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
 });
 
 async function main() {
-  const vizPort = process.env.VIZ_PORT ? parseInt(process.env.VIZ_PORT, 10) : 3333;
-  await startVisualizerServer(db, vizPort);
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error('MCP Clerk Database Server running on stdio');

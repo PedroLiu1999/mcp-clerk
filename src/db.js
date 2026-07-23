@@ -67,7 +67,50 @@ function initGraphDefinitions(db) {
       is_deleted INTEGER DEFAULT 0,
       date_deleted TEXT DEFAULT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS sample_network (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      source TEXT NOT NULL,
+      target TEXT NOT NULL,
+      relationship TEXT
+    );
   `);
+
+  const sampleCount = db.prepare('SELECT COUNT(*) as cnt FROM sample_network').get().cnt;
+  if (sampleCount === 0) {
+    const insertSample = db.prepare('INSERT INTO sample_network (source, target, relationship) VALUES (?, ?, ?)');
+    insertSample.run('Alice (Admin)', 'Bob (Engineer)', 'manages');
+    insertSample.run('Bob (Engineer)', 'Charlie (QA)', 'collaborates');
+    insertSample.run('Charlie (QA)', 'David (DevOps)', 'reports_to');
+    insertSample.run('David (DevOps)', 'Alice (Admin)', 'syncs_with');
+  }
+
+  const seedGraphs = [
+    {
+      slug: 'sample-network-graph',
+      title: 'Sample Entity Relationship Network',
+      chart_type: 'network',
+      sql_query: 'SELECT source, target, relationship FROM sample_network',
+      config_json: '{}'
+    },
+    {
+      slug: 'sample-master-config-chart',
+      title: 'Master Config Key Length Metrics',
+      chart_type: 'bar',
+      sql_query: 'SELECT key, LENGTH(value) as value_length FROM master_config',
+      config_json: '{}'
+    }
+  ];
+
+  const insertGraph = db.prepare(`
+    INSERT INTO graph_definitions (slug, title, chart_type, sql_query, config_json, updated_at)
+    VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(slug) DO NOTHING
+  `);
+
+  for (const g of seedGraphs) {
+    insertGraph.run(g.slug, g.title, g.chart_type, g.sql_query, g.config_json);
+  }
 }
 
 export function saveGraphDefinition(db, { slug, title, chartType, sqlQuery, configJson = '{}' }) {

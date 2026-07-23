@@ -1,4 +1,8 @@
-import { getDb, getUserTables, getUserViews, getUserObjects, getObjectInfo, getTableInfo, getConfig, setConfig, getAllConfigs } from './db.js';
+import { 
+  getDb, getUserTables, getUserViews, getUserObjects, getObjectInfo, getTableInfo, 
+  getConfig, setConfig, getAllConfigs,
+  saveGraphDefinition, getGraphDefinition, listGraphDefinitions, deleteGraphDefinition
+} from './db.js';
 import { validateAndTransformSQL } from './validator.js';
 
 export const SCHEMA_DESIGN_PATTERNS = {
@@ -335,3 +339,143 @@ export function updateConfigSetting(db, key, value, description) {
     confirmationMessage: `⚙️ Config "${key}" set to "${value}" (${result.action}).`
   };
 }
+
+export function inferChartType(columns, rows) {
+  if (!columns || columns.length === 0) return 'bar';
+  const lowerCols = columns.map(c => c.toLowerCase());
+  
+  if (
+    lowerCols.includes('source') || lowerCols.includes('target') ||
+    lowerCols.includes('from') || lowerCols.includes('to') ||
+    lowerCols.includes('src') || lowerCols.includes('tgt')
+  ) {
+    return 'network';
+  }
+
+  if (rows && rows.length > 0 && columns.length >= 2) {
+    const col2Val = rows[0][columns[1]];
+    if (typeof col2Val === 'number') {
+      return 'bar';
+    }
+  }
+
+  return columns.length >= 3 ? 'network' : 'bar';
+}
+
+import { generateVisualizerHtml } from './visualizer.js';
+
+export function visualizeQuery(db, { sqlQuery, title = 'Ad-hoc Query Visualization', chartType, config = {}, slug }) {
+  if (!sqlQuery || !sqlQuery.trim()) {
+    throw new Error('sqlQuery is required for visualize_query');
+  }
+
+  const validation = validateAndTransformSQL(sqlQuery);
+  if (validation.blocked) {
+    throw new Error(`Forbidden SQL operation: ${validation.error}`);
+  }
+
+  const rows = db.prepare(sqlQuery).all();
+  const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
+
+  const finalChartType = (!chartType || chartType === 'auto')
+    ? inferChartType(columns, rows)
+    : chartType;
+
+  const finalSlug = slug || `viz_${Date.now()}`;
+  const graphDef = saveGraphDefinition(db, {
+    slug: finalSlug,
+    title,
+    chartType: finalChartType,
+    sqlQuery,
+    configJson: config
+  });
+
+  const htmlContent = generateVisualizerHtml({
+    definition: graphDef,
+    rows,
+    columns
+  });
+
+  const resourceUri = `ui://viz/${graphDef.slug}`;
+
+  return {
+    success: true,
+    action: 'VISUALIZE_QUERY',
+    slug: graphDef.slug,
+    title: graphDef.title,
+    chartType: graphDef.chart_type,
+    sqlQuery: graphDef.sql_query,
+    returnedRows: rows.length,
+    columns,
+    resourceUri,
+    htmlContent,
+    confirmationMessage: `📊 Visualized query results as ${graphDef.chart_type.toUpperCase()} graph app resource (${resourceUri}).`
+  };
+}
+
+export function saveGraph(db, { slug, title, sqlQuery, chartType, config = {} }) {
+  if (!slug || !title || !sqlQuery || !chartType) {
+    throw new Error('slug, title, sqlQuery, and chartType are required for save_graph');
+  }
+
+  const validation = validateAndTransformSQL(sqlQuery);
+  if (validation.blocked) {
+    throw new Error(`Forbidden SQL operation: ${validation.error}`);
+  }
+
+  const rows = db.prepare(sqlQuery).all();
+  const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
+
+  const graphDef = saveGraphDefinition(db, {
+    slug,
+    title,
+    chartType,
+    sqlQuery,
+    configJson: config
+  });
+
+  const htmlContent = generateVisualizerHtml({
+    definition: graphDef,
+    rows,
+    columns
+  });
+
+  const resourceUri = `ui://viz/${graphDef.slug}`;
+
+  return {
+    success: true,
+    action: 'SAVE_GRAPH',
+    graph: graphDef,
+    resourceUri,
+    htmlContent,
+    confirmationMessage: `💾 Saved graph app definition "${title}" (${resourceUri}).`
+  };
+}
+
+export function listGraphs(db) {
+  const graphs = listGraphDefinitions(db);
+  const items = graphs.map(g => ({
+    ...g,
+    resourceUri: `ui://viz/${g.slug}`
+  }));
+
+  return {
+    success: true,
+    totalGraphs: items.length,
+    graphs: items
+  };
+}
+
+export function deleteGraph(db, slug) {
+  const result = deleteGraphDefinition(db, slug);
+  return {
+    success: result.success,
+    action: 'DELETE_GRAPH',
+    slug,
+    confirmationMessage: result.success 
+      ? `🗑️ Soft-deleted graph definition "${slug}".` 
+      : `❌ Graph definition "${slug}" not found or already deleted.`
+  };
+}
+
+

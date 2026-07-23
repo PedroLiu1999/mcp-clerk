@@ -126,6 +126,15 @@ Scheduled job function: Reads `retention_days` from `master_config` and hard-del
 ### 8. `get_configs` & `set_config`
 Inspect or update runtime configuration entries in `master_config` (e.g. changing `retention_days` from 60 to 90).
 
+### 9. `visualize_query`
+Executes an ad-hoc SQL SELECT query and renders a live, interactive web visualization (network graph or chart).
+
+- **Inputs**: `sqlQuery` (string, required), `title` (string, optional), `chartType` (`'network'`, `'bar'`, `'line'`, `'pie'`, `'scatter'`, `'auto'`, optional), `config` (object, optional), `slug` (string, optional).
+- **Output**: HTTP URL (`http://localhost:3333/viz/:slug`) and MCP resource URI (`db://viz/:slug`).
+
+### 10. `save_graph` & `list_graphs` & `delete_graph`
+Save, list, or soft-delete dynamic graph visualization recipes (`GraphDefinition`).
+
 ---
 
 ## 📡 MCP Resources Reference

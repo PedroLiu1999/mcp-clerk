@@ -149,10 +149,10 @@ assert.strictEqual(viewSchema.type, 'view');
 assert.strictEqual(viewSchema.totalRecords, 2);
 console.log('   ✅ Database objects & reporting views resource reflection verified.');
 
-// 7. Test Graph Definitions & Visualizer HTTP Server
-console.log('\n7️⃣ Verifying Graph Definitions Storage & Visualizer HTTP Server...');
+// 7. Test Graph Definitions & MCP App HTML Generator
+console.log('\n7️⃣ Verifying Graph Definitions Storage & MCP App HTML Generator...');
 import { saveGraphDefinition, getGraphDefinition, listGraphDefinitions } from './db.js';
-import { startVisualizerServer } from './visualizer.js';
+import { generateVisualizerHtml } from './visualizer.js';
 
 const graphDef = saveGraphDefinition(db, {
   slug: 'test-graph',
@@ -169,17 +169,58 @@ assert.strictEqual(fetchedDef.title, 'Test Active Users Graph');
 
 const allGraphs = listGraphDefinitions(db);
 assert(allGraphs.length >= 1, 'Should list at least 1 saved graph definition');
-console.log('   ✅ Graph Definitions DB storage verified.');
 
-const vizServer = await startVisualizerServer(db, 3334);
-const httpRes = await fetch('http://localhost:3334/viz/test-graph');
-assert.strictEqual(httpRes.status, 200, 'HTTP Visualizer endpoint should return 200 OK');
-const htmlText = await httpRes.text();
-assert(htmlText.includes('Test Active Users Graph'), 'HTML visualizer should include graph title');
-assert(htmlText.includes('vis-network'), 'HTML visualizer should include vis-network CDN');
-assert(htmlText.includes('chart.js'), 'HTML visualizer should include chart.js CDN');
-console.log('   ✅ Visualizer HTTP Server GET /viz/test-graph returned 200 OK HTML dashboard.');
-vizServer.close();
+const htmlText = generateVisualizerHtml({
+  definition: graphDef,
+  rows: [{ username: 'alice', id: 1 }],
+  columns: ['username', 'id']
+});
+assert(htmlText.includes('Test Active Users Graph'), 'HTML visualizer app should include graph title');
+assert(htmlText.includes('vis-network'), 'HTML visualizer app should include vis-network CDN');
+assert(htmlText.includes('chart.js'), 'HTML visualizer app should include chart.js CDN');
+console.log('   ✅ Graph Definitions & MCP App HTML Generator verified.');
+
+// 8. Test MCP Visualizer Tools (visualizeQuery, saveGraph, listGraphs, deleteGraph)
+console.log('\n8️⃣ Testing MCP Visualizer Tools & UI App Resources...');
+import { visualizeQuery, saveGraph, listGraphs, deleteGraph } from './clerk.js';
+
+// Test visualizeQuery auto-infer bar chart
+const vizRes = visualizeQuery(db, {
+  sqlQuery: 'SELECT username, id FROM users WHERE is_deleted = 0',
+  title: 'User IDs Bar Chart',
+  slug: 'user-ids-bar'
+});
+assert.strictEqual(vizRes.success, true);
+assert.strictEqual(vizRes.chartType, 'bar');
+assert.strictEqual(vizRes.resourceUri, 'ui://viz/user-ids-bar');
+assert(vizRes.htmlContent.includes('User IDs Bar Chart'), 'Response must contain embedded HTML app content');
+console.log('   ✅ visualizeQuery correctly auto-inferred "bar" chart type and returned App Resource (ui://viz/user-ids-bar).');
+
+// Test saveGraph explicit network graph
+const saveRes = saveGraph(db, {
+  slug: 'user-network-graph',
+  title: 'User Network Diagram',
+  sqlQuery: 'SELECT username AS source, email AS target FROM users WHERE is_deleted = 0',
+  chartType: 'network'
+});
+assert.strictEqual(saveRes.success, true);
+assert.strictEqual(saveRes.graph.chart_type, 'network');
+assert.strictEqual(saveRes.resourceUri, 'ui://viz/user-network-graph');
+assert(saveRes.htmlContent.includes('User Network Diagram'), 'Response must contain embedded HTML app content');
+console.log('   ✅ saveGraph saved network graph app definition successfully.');
+
+// Test listGraphs
+const listRes = listGraphs(db);
+assert.strictEqual(listRes.success, true);
+assert(listRes.totalGraphs >= 2, 'Should list at least 2 active graph definitions');
+console.log('   ✅ listGraphs listed active saved graph app resources.');
+
+// Test deleteGraph
+const delRes = deleteGraph(db, 'user-ids-bar');
+assert.strictEqual(delRes.success, true);
+const listAfterDel = listGraphs(db);
+assert.strictEqual(listAfterDel.totalGraphs, listRes.totalGraphs - 1, 'Should exclude soft-deleted graph');
+console.log('   ✅ deleteGraph soft-deleted graph definition.');
 
 console.log('\n🎉 ALL VERIFICATION TESTS PASSED SUCCESSFULLY!\n');
 db.close();

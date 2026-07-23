@@ -1,9 +1,7 @@
-import http from 'http';
-
 /**
- * Generates self-contained HTML visualizer page with Vis-Network & Chart.js
+ * Generates self-contained HTML visualizer App Frame with Vis-Network & Chart.js
  */
-export function generateVisualizerHtml({ definition, rows, columns, baseUrl = '' }) {
+export function generateVisualizerHtml({ definition, rows, columns }) {
   const chartType = definition?.chart_type || 'network';
   const title = definition?.title || 'MCP Clerk Graph Visualization';
   const slug = definition?.slug || 'preview';
@@ -23,7 +21,7 @@ export function generateVisualizerHtml({ definition, rows, columns, baseUrl = ''
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${escapeHtml(title)} - MCP Clerk Visualizer</title>
+  <title>${escapeHtml(title)} - MCP Clerk Visualizer App</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
   <style>
@@ -144,7 +142,7 @@ export function generateVisualizerHtml({ definition, rows, columns, baseUrl = ''
 <body>
   <header>
     <div class="brand">
-      <span class="logo">⚡ MCP Clerk Visualizer</span>
+      <span class="logo">⚡ MCP Clerk App</span>
       <h2 style="font-size: 1rem; font-weight: 600;">${escapeHtml(title)}</h2>
       <span class="badge">${escapeHtml(chartType)}</span>
     </div>
@@ -165,7 +163,7 @@ export function generateVisualizerHtml({ definition, rows, columns, baseUrl = ''
   <div class="stats-bar">
     <span class="stat-item">Rows fetched: <strong id="stat-rows">${rows?.length || 0}</strong></span>
     <span class="stat-item">Columns: <strong id="stat-cols">${columns?.length || 0}</strong></span>
-    <span class="stat-item">Slug: <strong>${escapeHtml(slug)}</strong></span>
+    <span class="stat-item">Resource URI: <strong>ui://viz/${escapeHtml(slug)}</strong></span>
   </div>
 
   <script>
@@ -275,71 +273,4 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
-}
-
-/**
- * Starts Visualizer HTTP Server
- */
-export function startVisualizerServer(db, port = 3333) {
-  const server = http.createServer((req, res) => {
-    const reqUrl = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-    const pathname = reqUrl.pathname;
-
-    if (pathname.startsWith('/viz')) {
-      const parts = pathname.split('/').filter(Boolean);
-      const slug = parts[1] || 'latest';
-
-      try {
-        let graphDef;
-        if (slug === 'latest') {
-          graphDef = db.prepare('SELECT * FROM graph_definitions WHERE is_deleted = 0 ORDER BY updated_at DESC LIMIT 1').get();
-        } else {
-          graphDef = db.prepare('SELECT * FROM graph_definitions WHERE (slug = ? OR id = ?) AND is_deleted = 0').get(slug, slug);
-        }
-
-        if (!graphDef) {
-          res.writeHead(404, { 'Content-Type': 'text/html' });
-          res.end(`<h1>404 - Graph Definition "${escapeHtml(slug)}" Not Found</h1>`);
-          return;
-        }
-
-        // Execute live query
-        const rows = db.prepare(graphDef.sql_query).all();
-        const columns = rows.length > 0 ? Object.keys(rows[0]) : [];
-
-        const html = generateVisualizerHtml({
-          definition: graphDef,
-          rows,
-          columns
-        });
-
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(html);
-      } catch (err) {
-        res.writeHead(500, { 'Content-Type': 'text/html' });
-        res.end(`<h1>500 - Visualizer Server Error</h1><p>${escapeHtml(err.message)}</p>`);
-      }
-      return;
-    }
-
-    res.writeHead(404, { 'Content-Type': 'text/plain' });
-    res.end('MCP Clerk Visualizer HTTP Server: Use /viz/:slug or /viz/latest');
-  });
-
-  return new Promise((resolve, reject) => {
-    server.listen(port, () => {
-      console.error(`🚀 Visualizer HTTP Server listening at http://localhost:${port}/viz/latest`);
-      resolve(server);
-    }).on('error', (err) => {
-      if (err.code === 'EADDRINUSE') {
-        console.error(`Port ${port} in use, attempting port ${port + 1}...`);
-        server.listen(port + 1, () => {
-          console.error(`🚀 Visualizer HTTP Server listening at http://localhost:${port + 1}/viz/latest`);
-          resolve(server);
-        });
-      } else {
-        reject(err);
-      }
-    });
-  });
 }
