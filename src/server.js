@@ -9,6 +9,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 
 import { getDb, getUserTables, getUserViews, getUserObjects, getObjectInfo, getTableInfo, getAllConfigs, getConfig } from './db.js';
+import { startVisualizerServer } from './visualizer.js';
 import {
   executeDDL,
   purgeOldRecords,
@@ -418,6 +419,8 @@ server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
 });
 
 async function main() {
+  const vizPort = process.env.VIZ_PORT ? parseInt(process.env.VIZ_PORT, 10) : 3333;
+  await startVisualizerServer(db, vizPort);
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error('MCP Clerk Database Server running on stdio');

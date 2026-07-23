@@ -9,6 +9,7 @@ export function getDb(dbPath = './mcp_clerk_prototype.db') {
     dbInstance.pragma('journal_mode = WAL');
     dbInstance.pragma('foreign_keys = ON');
     initMasterConfig(dbInstance);
+    initGraphDefinitions(dbInstance);
   }
   return dbInstance;
 }
@@ -50,6 +51,69 @@ function initMasterConfig(db) {
   for (const item of seedDefaults) {
     insertStmt.run(item.key, item.value, item.description);
   }
+}
+
+function initGraphDefinitions(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS graph_definitions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      slug TEXT UNIQUE NOT NULL,
+      title TEXT NOT NULL,
+      chart_type TEXT NOT NULL,
+      sql_query TEXT NOT NULL,
+      config_json TEXT DEFAULT '{}',
+      created_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+      updated_at TEXT NOT NULL DEFAULT (CURRENT_TIMESTAMP),
+      is_deleted INTEGER DEFAULT 0,
+      date_deleted TEXT DEFAULT NULL
+    );
+  `);
+}
+
+export function saveGraphDefinition(db, { slug, title, chartType, sqlQuery, configJson = '{}' }) {
+  const finalSlug = slug || `viz_${Date.now()}`;
+  const finalConfig = typeof configJson === 'object' ? JSON.stringify(configJson) : configJson;
+
+  const stmt = db.prepare(`
+    INSERT INTO graph_definitions (slug, title, chart_type, sql_query, config_json, updated_at)
+    VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(slug) DO UPDATE SET
+      title = excluded.title,
+      chart_type = excluded.chart_type,
+      sql_query = excluded.sql_query,
+      config_json = excluded.config_json,
+      is_deleted = 0,
+      date_deleted = NULL,
+      updated_at = CURRENT_TIMESTAMP
+  `);
+  stmt.run(finalSlug, title, chartType, sqlQuery, finalConfig);
+  return getGraphDefinition(db, finalSlug);
+}
+
+export function getGraphDefinition(db, slugOrId) {
+  const row = db.prepare(`
+    SELECT * FROM graph_definitions 
+    WHERE (slug = ? OR id = ?) AND is_deleted = 0
+  `).get(slugOrId, slugOrId);
+  return row || null;
+}
+
+export function listGraphDefinitions(db) {
+  return db.prepare(`
+    SELECT id, slug, title, chart_type, sql_query, config_json, created_at, updated_at 
+    FROM graph_definitions 
+    WHERE is_deleted = 0 
+    ORDER BY updated_at DESC
+  `).all();
+}
+
+export function deleteGraphDefinition(db, slugOrId) {
+  const info = db.prepare(`
+    UPDATE graph_definitions 
+    SET is_deleted = 1, date_deleted = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP 
+    WHERE (slug = ? OR id = ?) AND is_deleted = 0
+  `).run(slugOrId, slugOrId);
+  return { success: info.changes > 0 };
 }
 
 export function getUserTables(db) {

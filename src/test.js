@@ -149,6 +149,38 @@ assert.strictEqual(viewSchema.type, 'view');
 assert.strictEqual(viewSchema.totalRecords, 2);
 console.log('   ✅ Database objects & reporting views resource reflection verified.');
 
+// 7. Test Graph Definitions & Visualizer HTTP Server
+console.log('\n7️⃣ Verifying Graph Definitions Storage & Visualizer HTTP Server...');
+import { saveGraphDefinition, getGraphDefinition, listGraphDefinitions } from './db.js';
+import { startVisualizerServer } from './visualizer.js';
+
+const graphDef = saveGraphDefinition(db, {
+  slug: 'test-graph',
+  title: 'Test Active Users Graph',
+  chartType: 'bar',
+  sqlQuery: 'SELECT username, id FROM users WHERE is_deleted = 0'
+});
+
+assert.strictEqual(graphDef.slug, 'test-graph');
+assert.strictEqual(graphDef.chart_type, 'bar');
+
+const fetchedDef = getGraphDefinition(db, 'test-graph');
+assert.strictEqual(fetchedDef.title, 'Test Active Users Graph');
+
+const allGraphs = listGraphDefinitions(db);
+assert(allGraphs.length >= 1, 'Should list at least 1 saved graph definition');
+console.log('   ✅ Graph Definitions DB storage verified.');
+
+const vizServer = await startVisualizerServer(db, 3334);
+const httpRes = await fetch('http://localhost:3334/viz/test-graph');
+assert.strictEqual(httpRes.status, 200, 'HTTP Visualizer endpoint should return 200 OK');
+const htmlText = await httpRes.text();
+assert(htmlText.includes('Test Active Users Graph'), 'HTML visualizer should include graph title');
+assert(htmlText.includes('vis-network'), 'HTML visualizer should include vis-network CDN');
+assert(htmlText.includes('chart.js'), 'HTML visualizer should include chart.js CDN');
+console.log('   ✅ Visualizer HTTP Server GET /viz/test-graph returned 200 OK HTML dashboard.');
+vizServer.close();
+
 console.log('\n🎉 ALL VERIFICATION TESTS PASSED SUCCESSFULLY!\n');
 db.close();
 if (fs.existsSync(TEST_DB_PATH)) {
