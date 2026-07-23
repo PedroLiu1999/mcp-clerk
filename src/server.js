@@ -4,6 +4,7 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
   ListResourcesRequestSchema,
+  ListResourceTemplatesRequestSchema,
   ReadResourceRequestSchema
 } from '@modelcontextprotocol/sdk/types.js';
 
@@ -317,6 +318,17 @@ server.setRequestHandler(ListResourcesRequestSchema, async () => {
 
   return { resources };
 });
+
+server.setRequestHandler(ListResourceTemplatesRequestSchema, async () => ({
+  resourceTemplates: [
+    {
+      uriTemplate: 'db://schema/{objectName}',
+      name: 'Database Object Schema Template',
+      description: 'Fetch column specifications, data types, foreign keys, and indexes for any database table or view by name.',
+      mimeType: 'application/json'
+    }
+  ]
+}));
 
 server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
   const uri = request.params.uri;
